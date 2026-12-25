@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -121,6 +121,8 @@
   h1,header p{animation:rise .7s ease-out;}
   .btn{min-height:44px; display:inline-flex; align-items:center; justify-content:center;}
   .btn:focus-visible{outline:3px solid #7c3aed; outline-offset:2px;}
+  .hint.pop{animation:popup .45s cubic-bezier(.2,1.6,.4,1);}
+  @keyframes popup{from{opacity:0; transform:translateY(24px) scale(.8);}}
   .hint{backdrop-filter:blur(6px); font-weight:600;}
   @media (max-width:560px){
     .container{padding:10px;} .card{padding:12px;}
@@ -135,7 +137,7 @@
 
 <header>
   <h1>📄 Bill Scanner</h1>
-  <p>Camera se scan karo — bill padho, check karo, Excel ya CSV download karo</p>
+  <p>Scan a bill, check it, download Excel or CSV</p>
 </header>
 
 <div class="container">
@@ -147,16 +149,13 @@
       <div class="frame"><i></i><i></i><i></i><i></i><span class="laser"></span></div>
       <div class="flash" id="flash"></div>
       <div class="badge" id="badge">✓</div>
-      <p class="hint" id="scanHint" aria-live="polite">Camera chalu ho raha hai...</p>
+      <p class="hint" id="scanHint" aria-live="polite">Tap Scan or Photo to start</p>
     </div>
     <div class="actions" style="flex-wrap:wrap; justify-content:center;">
-      <button type="button" class="btn green" id="photoBtn">📷 Photo le ke scan</button>
-      <button type="button" class="btn blue" id="shootBtn" disabled>📸 Abhi scan karo</button>
-      <button type="button" class="btn" id="powerBtn">Camera band karo</button>
+      <button type="button" class="btn green" id="photoBtn">📷 Photo</button>
+      <button type="button" class="btn blue" id="shootBtn">🔍 Scan</button>
     </div>
-    <label class="gallery-link" for="galleryInput">Gallery se photo chuno</label>
     <input type="file" id="cameraInput" accept="image/*" capture="environment">
-    <input type="file" id="galleryInput" accept="image/*">
     <div id="status"></div>
   </div>
 
@@ -166,14 +165,14 @@
       <div class="actions" id="toolbar" hidden>
         <a class="btn green" href="/download">⬇ Excel</a>
         <a class="btn" href="/download.csv">⬇ CSV</a>
-        <button type="button" class="btn red" id="deleteAllBtn">🗑 Sab delete</button>
+        <button type="button" class="btn red" id="deleteAllBtn">🗑 Delete all</button>
       </div>
     </div>
 
     <div id="bills"></div>
     <div class="empty-state" id="emptyState" style="display:none;">
       <div class="big">🧾</div>
-      Abhi koi bill scan nahi hui. Upar camera ke saamne bill lao.
+      No bills scanned yet. Tap Scan or Photo above.
     </div>
   </div>
 
@@ -185,15 +184,13 @@ const preview = document.getElementById('preview');
 const statusEl = document.getElementById('status');
 const countTag = document.getElementById('countTag');
 
-const galleryInput = document.getElementById('galleryInput');
 const screenEl = document.getElementById('screen');
 const video = document.getElementById('video');
 const shootBtn = document.getElementById('shootBtn');
-const powerBtn = document.getElementById('powerBtn');
 const scanHint = document.getElementById('scanHint');
-let stream = null, starting = false, wanted = true, pending = 0;
+let stream = null, starting = false, wanted = false, pending = 0;
 
-[cameraInput, galleryInput].forEach(input => input.addEventListener('change', () => {
+[cameraInput].forEach(input => input.addEventListener('change', () => {
   handleFile(input.files[0]);
   input.value = '';
 }));
@@ -211,12 +208,10 @@ function play(id){
 
 async function startCamera(){
   if(stream || starting || !wanted || document.hidden) return;
-  powerBtn.textContent = 'Camera band karo';
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     // http://192.168... par browser live camera nahi deta
-    show('off', 'Live camera ke liye https ya localhost chahiye. Button se photo lo.');
-    powerBtn.hidden = true;
-    shootBtn.disabled = false;
+    wanted = false;
+    show('off', 'Live camera needs https. Tap "Photo" instead.');
     return;
   }
   starting = true;
@@ -228,12 +223,11 @@ async function startCamera(){
     if(!wanted || document.hidden){ s.getTracks().forEach(t => t.stop()); return; }
     stream = s;
     video.srcObject = s;
+    shootBtn.textContent = '📸 Capture';
     resetAuto();
   }catch(err){
     wanted = false;
-    powerBtn.textContent = 'Camera chalu karo';
-    shootBtn.disabled = false;
-    show('error', 'Camera nahi khula. Permission "Allow" karke "Camera chalu karo" dabao.');
+    show('error', 'Camera did not open. Allow permission or tap "Photo".');
   }finally{
     starting = false;
   }
@@ -243,27 +237,23 @@ function stopCamera(){
   if(stream) stream.getTracks().forEach(t => t.stop());
   stream = null;
   video.srcObject = null;
-  shootBtn.disabled = true;
-  show('off', 'Camera band hai');
+  wanted = false;
+  shootBtn.textContent = '🔍 Scan';
+  show('off', 'Tap Scan or Photo to start');
 }
 
-powerBtn.addEventListener('click', () => {
-  wanted = !stream;
-  if(wanted) startCamera();
-  else { stopCamera(); powerBtn.textContent = 'Camera chalu karo'; }
-});
 document.addEventListener('visibilitychange', () => {
-  if(document.hidden) stopCamera(); else startCamera();
+  if(document.hidden && stream) stopCamera(); // wapas aane par khud nahi khulega
 });
 
 // --- Auto scan: bill saamne aaye aur ruk jaye to khud photo ---
 const probe = document.createElement('canvas');
 const probeCtx = probe.getContext('2d', {willReadFrequently: true});
 let previous, lastShot, armed, stillCount, holdUntil = 0;
-const WAITING = 'Bill camera ke saamne lao';
+const WAITING = 'Point the camera at the bill';
 
 function resetAuto(){
-  previous = null; armed = !lastShot; stillCount = 0; // saamne rakha bill bhi scan ho
+  previous = lastShot = null; armed = true; stillCount = 0; // saamne rakha bill bhi scan ho
   show('ready', WAITING);
 }
 
@@ -283,7 +273,6 @@ function looksLikeBill(g, w, h){
 
 setInterval(() => {
   if(!stream || !video.videoWidth) return;
-  shootBtn.disabled = false;
   const tall = video.videoHeight > video.videoWidth;
   const w = tall ? 120 : 160, h = tall ? 160 : 120;
   if(probe.width !== w || probe.height !== h){ // phone ghumaya
@@ -304,56 +293,48 @@ setInterval(() => {
     takePhoto();
   }else if(Date.now() > holdUntil){
     if(pending) show('reading', statusEl.textContent);
-    else if(fresh) show('hold', 'Seedha pakde raho...');
+    else if(fresh) show('hold', 'Hold steady...');
     else show('ready', WAITING);
   }
 }, 200);
 
-function takePhoto(manual){
-  if(!stream){ cameraInput.click(); return; }
-  if(!video.videoWidth) return;
+function takePhoto(){
+  if(!stream || !video.videoWidth) return;
   const canvas = document.createElement('canvas');
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
   canvas.getContext('2d').drawImage(video, 0, 0);
-  play('flash');
-  canvas.toBlob(blob => { if(blob) scanAndContinue(blob, manual); }, 'image/jpeg', 0.92);
+  stopCamera(); // ek scan ke baad band
+  setBusy(true);
+  canvas.toBlob(blob => blob ? handleFile(blob) : setBusy(false), 'image/jpeg', 0.92);
 }
-shootBtn.addEventListener('click', () => takePhoto(true));
-document.getElementById('photoBtn').addEventListener('click', () => cameraInput.click());
+function setBusy(busy){
+  shootBtn.disabled = photoBtn.disabled = busy;
+}
+const photoBtn = document.getElementById('photoBtn');
+shootBtn.addEventListener('click', () => {
+  if(stream) takePhoto();
+  else { wanted = true; startCamera(); }
+});
+photoBtn.addEventListener('click', () => {
+  if(stream) stopCamera();
+  cameraInput.click();
+});
+
+// pop-up jab bhi status badle (sirf seconds badalne par nahi)
+let lastStatus = '';
+new MutationObserver(() => {
+  const key = scanHint.textContent.replace(/\d+ sec/, '');
+  if(key === lastStatus) return;
+  lastStatus = key;
+  scanHint.classList.remove('pop'); void scanHint.offsetWidth; scanHint.classList.add('pop');
+}).observe(scanHint, {childList: true, characterData: true, subtree: true});
 
 // har status message scanner screen par dikhao
 new MutationObserver(() => {
   scanHint.textContent = statusEl.textContent;
   holdUntil = Date.now() + 3000;
 }).observe(statusEl, {childList: true, characterData: true, subtree: true});
-
-async function scanAndContinue(blob, manual){
-  pending++;
-  preview.style.display = 'none';
-  show('reading', 'Bill padh raha hoon...');
-  statusEl.textContent = 'Bill padh raha hoon...';
-  let state = 'error', message = '❌ Server se jawab nahi mila';
-  try{
-    const file = new File([blob], 'bill.jpg', {type: 'image/jpeg'});
-    const fd = new FormData();
-    fd.append('image', await shrink(file), 'bill.jpg');
-    const res = await fetch('/scan', {method: 'POST', body: fd});
-    const data = await res.json();
-    if(data.error) message = '❌ ' + data.error;
-    else if(data.warning){ state = data.record && !data.record.grid ? 'error' : 'done'; message = '⚠️ ' + data.warning; }
-    else { state = 'done'; message = '✅ Scan ho gayi! Agla bill lao'; }
-  }catch(e){}
-  pending--;
-  holdUntil = Date.now() + 2500; // result thodi der dikhao
-  show(state, message);
-  if(state === 'done') play('badge');
-  statusEl.textContent = message;
-  lastSignature = '';
-  await refresh();
-}
-
-startCamera();
 
 function handleFile(file){
   if(!file) return;
@@ -365,12 +346,13 @@ function handleFile(file){
 
 async function uploadFile(file){
   pending++;
+  setBusy(true);
   let state = 'error';
   show('reading');
-  statusEl.innerHTML = '<span class="spinner"></span> Bill padh raha hoon, thoda wait karo...';
+  statusEl.innerHTML = '<span class="spinner"></span> Reading the bill, please wait...';
   const started = Date.now();
   const timer = setInterval(() => {
-    statusEl.innerHTML = '<span class="spinner"></span> Bill padh raha hoon... ' +
+    statusEl.innerHTML = '<span class="spinner"></span> Reading the bill... ' +
       Math.round((Date.now() - started) / 1000) + ' sec';
   }, 1000);
   try{
@@ -383,15 +365,16 @@ async function uploadFile(file){
       return;
     }
     state = data.record && !data.record.grid ? 'error' : 'done';
-    statusEl.textContent = data.warning ? '⚠️ ' + data.warning : '✅ Bill scan ho gayi! Neeche dekh lo.';
+    statusEl.textContent = data.warning ? '⚠️ ' + data.warning : '✅ Bill scanned! See it below.';
     clearInterval(timer);
     lastSignature = "";
     await refresh(); // table turant dikhao
   }catch(err){
-    statusEl.textContent = '❌ Kuch gadbad ho gayi: ' + err;
+    statusEl.textContent = '❌ Something went wrong: ' + err;
   }finally{
     clearInterval(timer);
     pending--;
+    setBusy(false);
     show(state, statusEl.textContent);
     if(state === 'done') play('badge');
     setTimeout(() => { if(!pending) preview.style.display = 'none'; }, 3000); // wapas live camera
@@ -433,7 +416,7 @@ async function refresh(){
     document.getElementById('toolbar').hidden = true;
     document.getElementById('emptyState').style.display = 'none';
     document.getElementById('bills').innerHTML =
-      '<p>❌ Server se data nahi mil raha. "python app.py" chalao aur page port 5000 se kholo (Live Server se nahi).</p>';
+      '<p>❌ Cannot get data from the server. Run "python app.py" and open the page on port 5000.</p>';
   }
 }
 
@@ -460,8 +443,8 @@ function render(data){
           <button type="button" class="btn red" data-delete="${id}" data-number="${data.total - i}">🗑 Delete</button>
         </div>
       </div>` +
-      (rows ? `<div class="sheet-wrap"><table>${rows}</table></div>` : `<p>Text nahi padha gaya, sirf photo save hai.
-        <button type="button" class="btn" data-retry="${id}">🔄 Dobara padho</button></p>`) +
+      (rows ? `<div class="sheet-wrap"><table>${rows}</table></div>` : `<p>Text could not be read; only the photo was saved.
+        <button type="button" class="btn" data-retry="${id}">🔄 Read again</button></p>`) +
       '</div>';
   }).join('');
 }
@@ -471,10 +454,10 @@ async function deleteBills(url, question){
   try{
     const res = await fetch(url, {method: 'POST', headers: {'X-Requested-With': 'bill-scanner'}});
     const data = await res.json();
-    statusEl.textContent = data.error ? '❌ ' + data.error : '✅ Delete ho gaya';
+    statusEl.textContent = data.error ? '❌ ' + data.error : '✅ Deleted';
     if(!data.error) preview.style.display = 'none';
   }catch(e){
-    statusEl.textContent = '❌ Delete nahi hua, server check karo';
+    statusEl.textContent = '❌ Delete failed, check the server';
   }
   lastSignature = "";
   refresh();
@@ -483,27 +466,27 @@ async function deleteBills(url, question){
 document.getElementById('bills').addEventListener('click', e => {
   const btn = e.target.closest('[data-delete]');
   if(btn) deleteBills('/delete/' + btn.dataset.delete,
-    `Bill ${btn.dataset.number} aur uski photo delete karein? Wapas nahi aayegi.`);
+    `Delete bill ${btn.dataset.number} and its photo? This cannot be undone.`);
 });
 document.getElementById('bills').addEventListener('click', async e => {
   const btn = e.target.closest('[data-retry]');
   if(!btn) return;
   btn.disabled = true;
-  btn.textContent = 'Padh raha hoon...';
+  btn.textContent = 'Reading...';
   try{
     const res = await fetch('/retry/' + btn.dataset.retry,
       {method: 'POST', headers: {'X-Requested-With': 'bill-scanner'}});
     const data = await res.json();
-    statusEl.textContent = data.error ? '❌ ' + data.error : (data.warning ? '⚠️ ' + data.warning : '✅ Bill padh li');
+    statusEl.textContent = data.error ? '❌ ' + data.error : (data.warning ? '⚠️ ' + data.warning : '✅ Bill read');
     alert(statusEl.textContent);
   }catch(err){
-    alert('Server se jawab nahi mila');
+    alert('No response from the server');
   }
   lastSignature = "";
   refresh();
 });
 document.getElementById('deleteAllBtn').addEventListener('click', () =>
-  deleteBills('/delete-all', 'SAARI bills aur photos delete karein? Wapas nahi aayengi.'));
+  deleteBills('/delete-all', 'Delete ALL bills and photos? This cannot be undone.'));
 
 function escapeHtml(s){
   return (s || '').toString()

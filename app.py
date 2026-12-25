@@ -115,13 +115,13 @@ def read_bill(image_path):
     response, used = with_retry(ask)
     candidate = response.candidates[0] if response.candidates else None
     if candidate and candidate.finish_reason == types.FinishReason.MAX_TOKENS:
-        raise ValueError("Bill bahut lamba hai, do hisso me photo lo")
+        raise ValueError("The bill is too long, photograph it in two parts")
     text = response.text
     if not text:
-        raise ValueError("Gemini ne koi jawab nahi diya")
+        raise ValueError("Gemini returned no answer")
     grid = json.loads(text[text.index("{"):text.rindex("}") + 1])
     if not grid.get("rows"):
-        raise ValueError("Photo me bill ka text nahi mila")
+        raise ValueError("No bill text found in the photo")
     if used != MODEL:
         grid["backup_model"] = used
     return grid
@@ -149,8 +149,8 @@ def with_retry(ask):
                 raise
             print(f"{model}: {time.time() - start:.1f} sec, timeout")
     if busy and busy.code == 429:
-        raise ValueError("Free limit poori ho gayi, thodi der baad 'Dobara padho' dabao")
-    raise ValueError("Google ka server abhi busy hai, thodi der baad 'Dobara padho' dabao")
+        raise ValueError("Free limit reached, tap 'Read again' later")
+    raise ValueError("Google\'s server is busy, tap \'Read again\' later")
 
 
 def place_cells(rows):
@@ -224,7 +224,7 @@ def require_password():
     given = (auth.password or "") if auth else ""
     if hmac.compare_digest(given.encode(), password.encode()):
         return None
-    return "Password chahiye", 401, {"WWW-Authenticate": 'Basic realm="Bill Scanner"'}
+    return "Password required", 401, {"WWW-Authenticate": 'Basic realm="Bill Scanner"'}
 
 
 @app.route("/")
@@ -249,24 +249,24 @@ def api_table():
 def scan():
     file = request.files.get("image")
     if file is None or not file.filename:
-        return jsonify({"error": "Koi image nahi mili"}), 400
+        return jsonify({"error": "No image received"}), 400
 
     fname = f"{uuid.uuid4().hex}.jpg"
     fpath = os.path.join(UPLOAD_DIR, fname)
     try:
         ImageOps.exif_transpose(Image.open(file.stream)).convert("RGB").save(fpath, quality=92)
     except Exception:
-        return jsonify({"error": "Yeh photo nahi khul rahi, JPG ya PNG use karo"}), 400
+        return jsonify({"error": "Cannot open this photo, use JPG or PNG"}), 400
 
     grid, warning = None, ""
     if not os.environ.get("GEMINI_API_KEY"):
-        warning = ".env me GEMINI_API_KEY nahi hai, isliye sirf photo save hui."
+        warning = "GEMINI_API_KEY is missing in .env, so only the photo was saved."
     else:
         try:
             grid = read_bill(fpath)
             warning = backup_note(grid)
         except Exception as e:
-            warning = f"Text nahi padh paya ({e}). Sirf photo save hui."
+            warning = f"Could not read the text ({e}). Only the photo was saved."
 
     record = {
         "scan_time": datetime.now(IST).strftime("%d-%m-%Y %I:%M:%S %p"),
@@ -283,7 +283,7 @@ def scan():
 
 def backup_note(grid):
     used = grid.get("backup_model")
-    return f"Backup model ({used}) se padha gaya, amounts dhyan se check karo." if used else ""
+    return f"Read by backup model ({used}), check amounts carefully." if used else ""
 
 
 @app.route("/retry/<image_file>", methods=["POST"])
@@ -292,11 +292,11 @@ def retry(image_file):
         return jsonify({"error": "Not allowed"}), 403
     path = os.path.join(UPLOAD_DIR, os.path.basename(image_file))
     if not os.path.isfile(path):
-        return jsonify({"error": "Photo nahi mili"}), 404
+        return jsonify({"error": "Photo not found"}), 404
     try:
         grid = read_bill(path)
     except Exception as e:
-        return jsonify({"error": f"Text nahi padh paya: {e}"}), 502
+        return jsonify({"error": f"Could not read the text: {e}"}), 502
     with LOCK:
         store = load_store()
         for record in store["records"]:
@@ -304,7 +304,7 @@ def retry(image_file):
                 record["grid"] = grid
                 save_store(store)
                 return jsonify({"success": True, "warning": backup_note(grid)})
-    return jsonify({"error": "Yeh bill delete ho chuki hai"}), 404
+    return jsonify({"error": "This bill was deleted"}), 404
 
 
 @app.route("/download")
@@ -312,11 +312,11 @@ def download():
     with LOCK:
         store = load_store()
         if not store["records"]:
-            return "Abhi koi bill scan nahi hui", 404
+            return "No bills scanned yet", 404
         try:
             rebuild_excel(store)
         except PermissionError:
-            return "bills.xlsx khuli hui hai, use band karke dobara download karo", 500
+            return "bills.xlsx is open, close it and download again", 500
     return send_file(EXCEL_PATH, as_attachment=True, download_name="bills.xlsx")
 
 
@@ -332,7 +332,7 @@ def write_csv_rows(writer, record):
     """Bill jaisa layout; Taxable Value formula wali, farak Remark column me."""
     cells = list(place_cells((record.get("grid") or {}).get("rows", [])))
     if not cells:
-        writer.writerow(["Text nahi padha gaya"])
+        writer.writerow(["Text could not be read"])
         return
     checks = {(i["row"], i["col"]): i for i in find_checks(cells)}
     n_rows = max(r + rs - 1 for r, _, _, rs, _ in cells)
@@ -372,7 +372,7 @@ def send_csv(numbered, filename):
 def download_all_csv():
     records = load_store()["records"]
     if not records:
-        return "Abhi koi bill scan nahi hui", 404
+        return "No bills scanned yet", 404
     return send_csv(list(enumerate(records, start=1)), "bills.csv")
 
 
@@ -381,7 +381,7 @@ def download_one_csv(image_file):
     for number, record in enumerate(load_store()["records"], start=1):
         if record.get("image_file") == image_file:
             return send_csv([(number, record)], f"bill_{number}.csv")
-    return "Yeh bill nahi mili", 404
+    return "Bill not found", 404
 
 
 def remove_bills(match):
@@ -412,7 +412,7 @@ def delete_one(image_file):
     if not from_our_page():
         return jsonify({"error": "Not allowed"}), 403
     if not remove_bills(lambda r: r.get("image_file") == image_file):
-        return jsonify({"error": "Yeh bill pehle hi delete ho chuki hai"}), 404
+        return jsonify({"error": "This bill is already deleted"}), 404
     return jsonify({"success": True})
 
 
@@ -430,7 +430,7 @@ def uploaded_file(fname):
 
 if __name__ == "__main__":
     if not os.environ.get("GEMINI_API_KEY"):
-        print(".env me GEMINI_API_KEY nahi hai: bill ka text nahi padha jayega.")
+        print("GEMINI_API_KEY is missing in .env: bill text will not be read.")
     port = int(os.environ.get("PORT", 5000))
     debug_mode = os.environ.get("FLASK_DEBUG", "0") == "1"
     app.run(host="0.0.0.0", port=port, debug=debug_mode)

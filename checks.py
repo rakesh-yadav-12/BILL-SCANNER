@@ -71,13 +71,13 @@ def find_checks(cells):
         p = parse(price[1].get("text")) if price else None
         written = parse(cell.get("text"))
         if not (q and p):
-            item["note"] = f"{kind.upper()} ya Unit Price saaf nahi, photo se check karo"
+            item["note"] = f"{kind.upper()} or Unit Price is unclear, check the photo"
         else:
             total = (q[0] * p[0]).quantize(Decimal("0.01"), ROUND_HALF_UP)
             item.update(qty=(qty[0], q), price=(price[0], p),
                         fmt=written[1] if written else "0.00")
             if not written or abs(written[0] - total) >= Decimal("0.005"):
-                item["note"] = (f"Bill par likha: {cell.get('text') or '(khali)'}\n"
+                item["note"] = (f"Written on bill: {cell.get('text') or '(blank)'}\n"
                                 f"{kind.upper()} x Unit Price = {total}")
         result.append(item)
     return result
