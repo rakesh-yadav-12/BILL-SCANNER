@@ -99,6 +99,37 @@
   #status{display:none;}
   [hidden]{display:none !important;}
 </style>
+<style>
+  body{background:linear-gradient(135deg,#eef2ff,#ecfeff,#fdf4ff); background-size:300% 300%; animation:bg 14s ease infinite; min-height:100vh;}
+  header{background:linear-gradient(90deg,#1d4ed8,#7c3aed,#0891b2,#1d4ed8); background-size:300% 100%; animation:bg 8s linear infinite; border-radius:0 0 22px 22px; box-shadow:0 8px 24px #4f46e540;}
+  header h1{font-size:23px;} header p{color:#fff;}
+  .card{border-radius:18px; box-shadow:0 8px 28px #312e8118; animation:rise .6s ease-out backwards;}
+  .card + .card{animation-delay:.15s;}
+  .btn{border-radius:999px; padding:11px 16px; transition:transform .2s, box-shadow .2s;}
+  .btn:hover:not(:disabled){transform:translateY(-3px); box-shadow:0 8px 18px #00000026;}
+  .btn:active:not(:disabled){transform:scale(.93);}
+  .btn.blue{background:linear-gradient(90deg,#2563eb,#7c3aed); border:0;}
+  .btn.green{background:linear-gradient(90deg,#15803d,#0f766e); border:0;}
+  #photoBtn{animation:pulse 2s infinite;}
+  #screen{box-shadow:0 0 0 3px var(--glow), 0 0 26px var(--glow); transition:box-shadow .4s;}
+  .bill{transition:background .3s;} .bill:hover{background:#f5f7ff;}
+  .empty-state .big{font-size:52px; animation:float 2.4s ease-in-out infinite;}
+  @keyframes bg{50%{background-position:100% 50%;}}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 #16a34a99;} 70%,100%{box-shadow:0 0 0 12px #16a34a00;}}
+  @keyframes float{50%{transform:translateY(-10px);}}
+  @media (prefers-reduced-motion: reduce){*{animation-duration:.01s !important; animation-iteration-count:1 !important;} .flash,.badge{display:none;}}
+  h1,header p{animation:rise .7s ease-out;}
+  .btn{min-height:44px; display:inline-flex; align-items:center; justify-content:center;}
+  .btn:focus-visible{outline:3px solid #7c3aed; outline-offset:2px;}
+  .hint{backdrop-filter:blur(6px); font-weight:600;}
+  @media (max-width:560px){
+    .container{padding:10px;} .card{padding:12px;}
+    .upload-box .actions, #toolbar, .bill .actions{display:grid; width:100%; grid-template-columns:1fr 1fr 1fr; gap:8px;}
+    .upload-box .actions{grid-template-columns:1fr 1fr;}
+    #powerBtn{grid-column:1 / -1;}
+    .btn{padding:9px 6px;} td{padding:6px;}
+  }
+</style>
 </head>
 <body>
 
