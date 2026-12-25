@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bill Scanner → Excel</title>
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#fff; --accent:#1d4ed8; --text:#111827; --muted:#6b7280;
+    --border:#e5e7eb; --danger:#b91c1c; --ok:#15803d;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,sans-serif;
+    background:var(--bg); color:var(--text); padding-bottom:40px;}
+  header{background:#0f172a; color:#fff; padding:16px; text-align:center;}
+  header h1{font-size:19px; margin:0 0 4px;}
+  header p{margin:0; color:#cbd5e1; font-size:13px;}
+  .container{max-width:1000px; margin:0 auto; padding:16px;}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:12px;
+    padding:16px; margin-bottom:16px; box-shadow:0 1px 3px rgba(0,0,0,.05);}
+  .upload-box{display:flex; flex-direction:column; gap:12px; align-items:center; text-align:center;}
+  input[type=file]{display:none;}
+  button.scan-btn{
+    background:var(--accent); color:#fff; border:none; padding:15px 26px;
+    border-radius:12px; font:700 16px inherit; font-family:inherit; cursor:pointer;
+  }
+  button.scan-btn:active{transform:scale(0.97);}
+  label.gallery-link{color:var(--muted); font-size:13px; text-decoration:underline; cursor:pointer;}
+
+  /* --- Full screen camera scanner --- */
+  #scanner{position:fixed; inset:0; background:#000; z-index:100; display:flex; flex-direction:column;}
+  #scanner[hidden]{display:none;}
+  #video{flex:1; min-height:0; width:100%; object-fit:contain;}
+  .scan-hint{margin:0; padding:12px; text-align:center; font-size:14px; color:#fff;}
+  .scan-actions{
+    display:flex; justify-content:center; gap:14px;
+    padding:14px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .scan-actions button{
+    border:none; border-radius:12px; padding:14px 22px; font-size:16px; font-weight:700; cursor:pointer;
+  }
+  #shootBtn{background:var(--accent); color:#fff;}
+  #shootBtn:disabled{opacity:0.5;}
+  #closeBtn{background:#333; color:#fff;}
+  #preview{max-width:100%; border-radius:8px; display:none; max-height:200px;}
+  #status{font-size:14px; color:var(--muted); min-height:18px;}
+  .spinner{width:16px; height:16px; border:3px solid var(--border); border-top-color:var(--accent);
+    border-radius:50%; display:inline-block; animation:spin .8s linear infinite; vertical-align:middle; margin-right:6px;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .row{display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap;}
+  .row h3{margin:0; font-size:16px;}
+  .actions{display:flex; gap:8px; flex-wrap:nowrap;}
+  .btn{display:inline-block; padding:9px 12px; border-radius:8px; border:1px solid var(--border);
+    background:#fff; color:var(--text); font:600 13px inherit; font-family:inherit;
+    text-decoration:none; cursor:pointer; white-space:nowrap;}
+  .btn.green{background:var(--ok); border-color:var(--ok); color:#fff;}
+  .btn.red{color:var(--danger); border-color:#fecaca; background:#fef2f2;}
+  .bill{border-top:1px solid var(--border); margin-top:14px; padding-top:14px;}
+  .time{color:var(--muted); font-size:12px; margin-left:6px;}
+  .sheet-wrap{overflow:auto; max-height:65vh; border:1px solid var(--border); border-radius:8px; margin-top:10px;}
+  table{border-collapse:collapse; width:100%; font-size:13px;}
+  td{padding:7px 10px; white-space:pre-wrap; vertical-align:top;}
+  .empty-state{text-align:center; padding:32px 16px; color:var(--muted); font-size:14px;}
+  /* --- Hamesha chalu scanner screen --- */
+  #screen{position:relative; width:100%; max-width:640px; aspect-ratio:4/3; background:#0b1220;
+    border-radius:14px; overflow:hidden; --glow:#38bdf8;}
+  #video{width:100%; height:100%; object-fit:contain;}
+  .frame{position:absolute; inset:7% 7% 16%; pointer-events:none;}
+  .frame i{position:absolute; width:30px; height:30px; border:4px solid var(--glow); animation:breathe 1.8s ease-in-out infinite;}
+  .frame i:nth-child(1){top:0; left:0; border-width:4px 0 0 4px;}
+  .frame i:nth-child(2){top:0; right:0; border-width:4px 4px 0 0;}
+  .frame i:nth-child(3){bottom:0; left:0; border-width:0 0 4px 4px;}
+  .frame i:nth-child(4){bottom:0; right:0; border-width:0 4px 4px 0;}
+  .laser{position:absolute; left:2%; right:2%; top:0; height:3px; border-radius:3px; background:var(--glow);
+    box-shadow:0 0 14px 4px var(--glow); animation:sweep 2.6s ease-in-out infinite;}
+  #screen[data-state="hold"]{--glow:#facc15;}
+  #screen[data-state="reading"]{--glow:#a78bfa;}
+  #screen[data-state="reading"] .laser{animation-duration:.8s;}
+  #screen[data-state="done"]{--glow:#22c55e;}
+  #screen[data-state="error"]{--glow:#ef4444;}
+  #screen[data-state="off"] .frame{display:none;}
+  .hint{position:absolute; left:0; right:0; bottom:0; margin:0; padding:10px; color:#fff; font-size:14px;
+    text-align:center; background:rgba(0,0,0,.65);}
+  .flash{position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none;}
+  .flash.go{animation:flash .5s ease-out;}
+  .badge{position:absolute; top:40%; left:50%; width:76px; height:76px; margin:-38px 0 0 -38px; border-radius:50%;
+    background:#22c55e; color:#fff; font-size:44px; line-height:76px; opacity:0; pointer-events:none;}
+  .badge.go{animation:pop 1.4s ease-out;}
+  .btn.blue{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .btn:disabled{opacity:.5;}
+  @keyframes sweep{0%,100%{top:0;} 50%{top:calc(100% - 3px);}}
+  @keyframes breathe{50%{opacity:.35; transform:scale(1.12);}}
+  @keyframes flash{0%{opacity:.9;} 100%{opacity:0;}}
+  @keyframes pop{0%{opacity:0; transform:scale(.2);} 25%{opacity:1; transform:scale(1.15);} 40%,75%{opacity:1; transform:scale(1);} 100%{opacity:0;}}
+  .bill{animation:rise .5s ease-out;}
+  @keyframes rise{from{opacity:0; transform:translateY(16px);}}
+  [hidden]{display:none !important;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📄 Bill Scanner</h1>
+  <p>Camera se scan karo — bill padho, check karo, Excel ya CSV download karo</p>
+</header>
+
+<div class="container">
+
+  <div class="card upload-box">
+    <div id="screen" data-state="off">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="frame"><i></i><i></i><i></i><i></i><span class="laser"></span></div>
+      <div class="flash" id="flash"></div>
+      <div class="badge" id="badge">✓</div>
+      <p class="hint" id="scanHint" aria-live="polite">Camera chalu ho raha hai...</p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn blue" id="shootBtn" disabled>📸 Abhi scan karo</button>
+      <button type="button" class="btn" id="powerBtn">Camera band karo</button>
+    </div>
+    <label class="gallery-link" for="galleryInput">Gallery se photo chuno</label>
+    <input type="file" id="cameraInput" accept="image/*" capture="environment">
+    <input type="file" id="galleryInput" accept="image/*">
+    <img id="preview">
+    <div id="status"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <h3>Scanned Bills <span class="time" id="countTag"></span></h3>
+      <div class="actions" id="toolbar" hidden>
+        <a class="btn green" href="/download">⬇ Excel</a>
+        <a class="btn" href="/download.csv">⬇ CSV</a>
+        <button type="button" class="btn red" id="deleteAllBtn">🗑 Sab delete</button>
+      </div>
+    </div>
+
+    <div id="bills"></div>
+    <div class="empty-state" id="emptyState" style="display:none;">
+      <div class="big">🧾</div>
+      Abhi koi bill scan nahi hui. Upar camera ke saamne bill lao.
+    </div>
+  </div>
+
+</div>
+
+<script>
+const cameraInput = document.getElementById('cameraInput');
+const preview = document.getElementById('preview');
+const statusEl = document.getElementById('status');
+const countTag = document.getElementById('countTag');
+
+const galleryInput = document.getElementById('galleryInput');
+const screenEl = document.getElementById('screen');
+const video = document.getElementById('video');
+const shootBtn = document.getElementById('shootBtn');
+const powerBtn = document.getElementById('powerBtn');
+const scanHint = document.getElementById('scanHint');
+let stream = null, starting = false, wanted = true, pending = 0;
+
+[cameraInput, galleryInput].forEach(input => input.addEventListener('change', () => {
+  handleFile(input.files[0]);
+  input.value = '';
+}));
+
+function show(state, text){
+  screenEl.dataset.state = state;
+  if(text) scanHint.textContent = text;
+}
+function play(id){
+  const el = document.getElementById(id);
+  el.classList.remove('go');
+  void el.offsetWidth; // animation dobara chalane ke liye
+  el.classList.add('go');
+}
+
+async function startCamera(){
+  if(stream || starting || !wanted || document.hidden) return;
+  powerBtn.textContent = 'Camera band karo';
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    // http://192.168... par browser live camera nahi deta
+    show('off', 'Live camera ke liye https ya localhost chahiye. Button se photo lo.');
+    powerBtn.hidden = true;
+    shootBtn.disabled = false;
+    return;
+  }
+  starting = true;
+  try{
+    const s = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: {ideal: 'environment'}, width: {ideal: 2560}, height: {ideal: 1440}},
+      audio: false
+    });
+    if(!wanted || document.hidden){ s.getTracks().forEach(t => t.stop()); return; }
+    stream = s;
+    video.srcObject = s;
+    resetAuto();
+  }catch(err){
+    wanted = false;
+    powerBtn.textContent = 'Camera chalu karo';
+    show('error', 'Camera nahi khula. Permission "Allow" karke "Camera chalu karo" dabao.');
+  }finally{
+    starting = false;
+  }
+}
+
+function stopCamera(){
+  if(stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  video.srcObject = null;
+  shootBtn.disabled = true;
+  show('off', 'Camera band hai');
+}
+
+powerBtn.addEventListener('click', () => {
+  wanted = !stream;
+  if(wanted) startCamera();
+  else { stopCamera(); powerBtn.textContent = 'Camera chalu karo'; }
+});
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden) stopCamera(); else startCamera();
+});
+
+// --- Auto scan: bill saamne aaye aur ruk jaye to khud photo ---
+const probe = document.createElement('canvas');
+probe.width = 160; probe.height = 120;
+const probeCtx = probe.getContext('2d', {willReadFrequently: true});
+let previous, lastShot, armed, stillCount, holdUntil = 0;
+const WAITING = 'Bill camera ke saamne lao';
+
+function resetAuto(){
+  previous = lastShot = null; armed = false; stillCount = 0;
+  show('ready', WAITING);
+}
+
+const difference = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+
+function looksLikeBill(g){
+  let bright = 0, edges = 0, total = 0;
+  for(let y = 10; y < 110; y++) for(let x = 15; x < 145; x++){
+    const i = y * 160 + x;
+    total++;
+    if(g[i] > 110) bright++;
+    if(Math.abs(g[i] - g[i+1]) + Math.abs(g[i] - g[i+160]) > 25) edges++;
+  }
+  return bright / total > 0.35 && edges / total > 0.04; // safed kagaz + likhawat
+}
+
+setInterval(() => {
+  if(!stream || !video.videoWidth) return;
+  shootBtn.disabled = false;
+  probeCtx.drawImage(video, 0, 0, 160, 120);
+  const px = probeCtx.getImageData(0, 0, 160, 120).data;
+  const gray = new Uint8Array(160 * 120);
+  for(let i = 0; i < gray.length; i++) gray[i] = (px[i*4] + px[i*4+1] + px[i*4+2]) / 3;
+  const motion = previous ? difference(gray, previous) : 0;
+  previous = gray;
+  if(motion > 8) armed = true;
+  stillCount = motion < 4 ? stillCount + 1 : 0;
+  const fresh = armed && looksLikeBill(gray) && (!lastShot || difference(gray, lastShot) > 10);
+  if(fresh && stillCount >= 6){
+    armed = false;
+    lastShot = gray;
+    takePhoto();
+  }else if(Date.now() > holdUntil){
+    if(pending) show('reading', 'Bill padh raha hoon...');
+    else if(fresh) show('hold', 'Seedha pakde raho...');
+    else show('ready', WAITING);
+  }
+}, 200);
+
+function takePhoto(){
+  if(!stream){ cameraInput.click(); return; }
+  if(!video.videoWidth) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  play('flash');
+  canvas.toBlob(blob => { if(blob) scanAndContinue(blob); }, 'image/jpeg', 0.92);
+}
+shootBtn.addEventListener('click', takePhoto);
+
+async function scanAndContinue(blob){
+  pending++;
+  show('reading', 'Bill padh raha hoon...');
+  let state = 'error', message = '❌ Server se jawab nahi mila';
+  try{
+    const file = new File([blob], 'bill.jpg', {type: 'image/jpeg'});
+    const fd = new FormData();
+    fd.append('image', await shrink(file), 'bill.jpg');
+    const res = await fetch('/scan', {method: 'POST', body: fd});
+    const data = await res.json();
+    if(data.error) message = '❌ ' + data.error;
+    else if(data.warning){ state = data.record && !data.record.grid ? 'error' : 'done'; message = '⚠️ ' + data.warning; }
+    else { state = 'done'; message = '✅ Scan ho gayi! Agla bill lao'; }
+  }catch(e){}
+  pending--;
+  holdUntil = Date.now() + 2500; // result thodi der dikhao
+  show(state, message);
+  if(state === 'done') play('badge');
+  statusEl.textContent = message;
+  refresh();
+}
+
+startCamera();
+
+function handleFile(file){
+  if(!file) return;
+  preview.src = URL.createObjectURL(file);
+  preview.style.display = 'block';
+  uploadFile(file);
+}
+
+async function uploadFile(file){
+  statusEl.innerHTML = '<span class="spinner"></span> Bill padh raha hoon, thoda wait karo...';
+  const started = Date.now();
+  const timer = setInterval(() => {
+    statusEl.innerHTML = '<span class="spinner"></span> Bill padh raha hoon... ' +
+      Math.round((Date.now() - started) / 1000) + ' sec';
+  }, 1000);
+  try{
+    const fd = new FormData();
+    fd.append('image', await shrink(file), 'bill.jpg');
+    const res = await fetch('/scan', {method:'POST', body: fd});
+    const data = await res.json();
+    if(data.error){
+      statusEl.textContent = '❌ ' + data.error;
+      return;
+    }
+    statusEl.textContent = data.warning ? '⚠️ ' + data.warning : '✅ Bill scan ho gayi! Neeche dekh lo.';
+    clearInterval(timer);
+    lastSignature = "";
+    await refresh(); // table turant dikhao
+    document.getElementById('bills').scrollIntoView({behavior: 'smooth'});
+  }catch(err){
+    statusEl.textContent = '❌ Kuch gadbad ho gayi: ' + err;
+  }finally{
+    clearInterval(timer);
+  }
+}
+
+// Badi photo ko phone par hi chhota karo, taaki upload jaldi ho
+async function shrink(file){
+  try{
+    const bmp = await createImageBitmap(file, {imageOrientation: 'from-image'});
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.85));
+    return blob || file;
+  }catch(e){
+    return file;
+  }
+}
+
+let lastSignature = "";
+
+async function refresh(){
+  try{
+    const res = await fetch('/api/table', {cache: "no-store"});
+    if(!(res.headers.get('content-type') || '').includes('application/json')){
+      throw new Error('server');
+    }
+    const data = await res.json();
+    const signature = JSON.stringify(data.records.map(r => [r.image_file, !!r.grid]));
+    if (signature === lastSignature) return;
+    lastSignature = signature;
+    render(data);
+  }catch(e){
+    lastSignature = "";
+    countTag.textContent = '';
+    document.getElementById('toolbar').hidden = true;
+    document.getElementById('emptyState').style.display = 'none';
+    document.getElementById('bills').innerHTML =
+      '<p>❌ Server se data nahi mil raha. "python app.py" chalao aur page port 5000 se kholo (Live Server se nahi).</p>';
+  }
+}
+
+function render(data){
+  countTag.textContent = '(' + data.total + ')';
+  document.getElementById('emptyState').style.display = data.total ? 'none' : 'block';
+  document.getElementById('toolbar').hidden = !data.total;
+  document.getElementById('bills').innerHTML = data.records.map((rec, i) => {
+    const rows = ((rec.grid && rec.grid.rows) || []).map(row => '<tr>' + row.map(c => {
+      const align = ['left','center','right'].includes(c.align) ? c.align : 'left';
+      const style = `text-align:${align};font-weight:${c.bold ? 700 : 400};` +
+        `text-decoration:${c.strike ? 'line-through' : 'none'};` +
+        `border:${c.border ? '1px solid #333' : '1px solid #e3e7ec'};` +
+        (c.flag ? 'background:#ff6666;color:#000;' : '');
+      return `<td colspan="${Number(c.colspan) || 1}" rowspan="${Number(c.rowspan) || 1}" style="${style}" title="${escapeHtml(c.flag || '').replace(/"/g, '&quot;')}">${escapeHtml(c.text)}</td>`;
+    }).join('') + '</tr>').join('');
+    const id = encodeURIComponent(rec.image_file);
+    return `<div class="bill">
+      <div class="row">
+        <div><b>Bill ${data.total - i}</b><span class="time">${escapeHtml(rec.scan_time)}</span></div>
+        <div class="actions">
+          <a class="btn" href="/uploads/${id}" target="_blank">Photo</a>
+          <a class="btn" href="/download/${id}.csv">⬇ CSV</a>
+          <button type="button" class="btn red" data-delete="${id}" data-number="${data.total - i}">🗑 Delete</button>
+        </div>
+      </div>` +
+      (rows ? `<div class="sheet-wrap"><table>${rows}</table></div>` : `<p>Text nahi padha gaya, sirf photo save hai.
+        <button type="button" class="btn" data-retry="${id}">🔄 Dobara padho</button></p>`) +
+      '</div>';
+  }).join('');
+}
+
+async function deleteBills(url, question){
+  if(!confirm(question)) return;
+  try{
+    const res = await fetch(url, {method: 'POST', headers: {'X-Requested-With': 'bill-scanner'}});
+    const data = await res.json();
+    statusEl.textContent = data.error ? '❌ ' + data.error : '✅ Delete ho gaya';
+    if(!data.error) preview.style.display = 'none';
+  }catch(e){
+    statusEl.textContent = '❌ Delete nahi hua, server check karo';
+  }
+  lastSignature = "";
+  refresh();
+}
+
+document.getElementById('bills').addEventListener('click', e => {
+  const btn = e.target.closest('[data-delete]');
+  if(btn) deleteBills('/delete/' + btn.dataset.delete,
+    `Bill ${btn.dataset.number} aur uski photo delete karein? Wapas nahi aayegi.`);
+});
+document.getElementById('bills').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-retry]');
+  if(!btn) return;
+  btn.disabled = true;
+  btn.textContent = 'Padh raha hoon...';
+  try{
+    const res = await fetch('/retry/' + btn.dataset.retry,
+      {method: 'POST', headers: {'X-Requested-With': 'bill-scanner'}});
+    const data = await res.json();
+    statusEl.textContent = data.error ? '❌ ' + data.error : (data.warning ? '⚠️ ' + data.warning : '✅ Bill padh li');
+    alert(statusEl.textContent);
+  }catch(err){
+    alert('Server se jawab nahi mila');
+  }
+  lastSignature = "";
+  refresh();
+});
+document.getElementById('deleteAllBtn').addEventListener('click', () =>
+  deleteBills('/delete-all', 'SAARI bills aur photos delete karein? Wapas nahi aayengi.'));
+
+function escapeHtml(s){
+  return (s || '').toString()
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+refresh();
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>

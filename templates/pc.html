@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bill Scanner — Live Excel View</title>
+<style>
+  :root{
+    --header-bg:#217346; /* Excel green */
+    --grid:#d0d7de; --bg:#f3f4f6; --row-alt:#f7f9fb;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:Calibri,"Segoe UI",Arial,sans-serif; background:var(--bg); color:#222;
+  }
+  .topbar{
+    background:var(--header-bg); color:#fff; padding:12px 20px; display:flex;
+    align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+  }
+  .topbar h1{font-size:17px; margin:0; font-weight:600;}
+  .topbar .right{display:flex; align-items:center; gap:14px; font-size:13px;}
+  .live-dot{
+    width:9px; height:9px; border-radius:50%; background:#5be38b; display:inline-block;
+    margin-right:6px; animation:pulse 1.4s infinite;
+  }
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.35;}}
+  a.download-link{
+    background:#fff; color:var(--header-bg); padding:7px 14px; border-radius:6px;
+    text-decoration:none; font-weight:600; font-size:13px;
+  }
+
+  .sheet-wrap{padding:16px; overflow-x:auto;}
+  table{
+    border-collapse:collapse; background:#fff; width:100%; font-size:13px;
+    box-shadow:0 1px 4px rgba(0,0,0,0.08);
+  }
+  th, td{
+    border:1px solid var(--grid); padding:7px 10px; white-space:nowrap; text-align:left;
+  }
+  thead th{
+    background:#e9edf2; color:#222; position:sticky; top:0; font-weight:600;
+    text-transform:none;
+  }
+  tbody tr:nth-child(even){background:var(--row-alt);}
+  tbody tr:hover{background:#eaf3ff;}
+  .corner-col{background:#e9edf2; text-align:center; width:40px; color:#888; font-weight:600;}
+  img.thumb{width:36px; height:36px; object-fit:cover; border-radius:4px; cursor:pointer; vertical-align:middle;}
+
+  .empty-state{
+    text-align:center; padding:60px 20px; color:#888; font-size:15px;
+  }
+  .empty-state .big{font-size:40px; margin-bottom:10px;}
+
+  .other-cell{max-width:260px; white-space:normal; font-size:12px; color:#555;}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>📊 Bill Scanner — Live Excel View</h1>
+  <div class="right">
+    <span><span class="live-dot"></span>Live — phone se scan hote hi yahan update hoga</span>
+    <a class="download-link" href="/download">⬇️ bills.xlsx Download</a>
+  </div>
+</div>
+
+<div class="sheet-wrap">
+  <table id="sheet">
+    <thead><tr><th class="corner-col">#</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="empty-state" id="emptyState" style="display:none;">
+    <div class="big">🧾</div>
+    Abhi koi bill scan nahi hui.<br>Phone par camera scanner kholo aur ek bill scan karo —
+    woh yahan turant dikhegi.
+  </div>
+</div>
+
+<script>
+let lastSignature = "";
+
+async function refresh(){
+  try{
+    const res = await fetch('/api/table', {cache: "no-store"});
+    const data = await res.json();
+    const signature = JSON.stringify(data.field_order) + "|" + data.total;
+    if (signature === lastSignature) return; // kuch naya nahi, re-render skip
+    lastSignature = signature;
+    render(data);
+  }catch(e){
+    console.error("refresh failed", e);
+  }
+}
+
+function render(data){
+  const theadRow = document.querySelector('#sheet thead tr');
+  const tbody = document.querySelector('#sheet tbody');
+  const emptyState = document.getElementById('emptyState');
+  const table = document.getElementById('sheet');
+
+  // header row: # , Img, Scan Time, ...dynamic fields..., Other/Items
+  theadRow.innerHTML = '<th class="corner-col">#</th><th>Img</th><th>Scan Time</th>' +
+    data.field_order.map(c => `<th>${escapeHtml(c)}</th>`).join('') +
+    '<th>Other / Items</th>';
+
+  tbody.innerHTML = '';
+
+  if (data.total === 0){
+    table.style.display = 'none';
+    emptyState.style.display = 'block';
+    return;
+  }
+  table.style.display = 'table';
+  emptyState.style.display = 'none';
+
+  data.records.forEach((rec, i) => {
+    const tr = document.createElement('tr');
+    let cells = `<td class="corner-col">${data.total - i}</td>`;
+    cells += `<td><img class="thumb" src="/uploads/${rec.image_file}" onclick="window.open(this.src)"></td>`;
+    cells += `<td>${escapeHtml(rec.scan_time)}</td>`;
+    data.field_order.forEach(col => {
+      cells += `<td>${escapeHtml((rec.fields && rec.fields[col]) || '')}</td>`;
+    });
+    cells += `<td class="other-cell">${escapeHtml(rec.other_details || '')}</td>`;
+    tr.innerHTML = cells;
+    tbody.appendChild(tr);
+  });
+}
+
+function escapeHtml(s){
+  return (s || '').toString()
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+refresh();
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>
