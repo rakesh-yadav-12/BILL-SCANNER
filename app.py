@@ -30,7 +30,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-from checks import apply_checks, find_checks, parse
+from checks import find_checks, parse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
@@ -193,8 +193,6 @@ def write_sheet(ws, record):
         last_col = max(last_col, c + cs - 1)
         last_row = max(last_row, r + rs - 1)
 
-    apply_checks(ws.parent, ws, cells, last_row, last_col)
-
     widths = grid.get("widths") or []
     for n in range(1, last_col + 1):
         width = widths[n - 1] if n <= len(widths) else 14
@@ -333,30 +331,18 @@ def csv_safe(value):
 
 
 def write_csv_rows(writer, record):
-    """Bill jaisa layout; Taxable Value formula wali, farak Remark column me."""
+    """Same layout and text as the bill, nothing added."""
     cells = list(place_cells((record.get("grid") or {}).get("rows", [])))
     if not cells:
         writer.writerow(["Text could not be read"])
         return
-    checks = {(i["row"], i["col"]): i for i in find_checks(cells)}
     n_rows = max(r + rs - 1 for r, _, _, rs, _ in cells)
     n_cols = max(c + cs - 1 for _, c, _, _, cs in cells)
     table = [[""] * n_cols for _ in range(n_rows)]
-    remarks = [[] for _ in range(n_rows)]
     for r, c, cell, _, _ in cells:
-        text = cell.get("text") or ""
-        item = checks.get((r, c))
-        if item:
-            if item["qty"]:
-                total = item["qty"][1][0] * item["price"][1][0]
-                text = str(total.quantize(Decimal("0.01"), ROUND_HALF_UP))
-            if item["note"]:
-                remarks[r - 1].append(item["note"].replace("\n", "; "))
-        table[r - 1][c - 1] = text
-    has_remarks = any(remarks)
-    for row, notes in zip(table, remarks):
-        writer.writerow([csv_safe(v) for v in row] +
-                        ([csv_safe(" | ".join(notes))] if has_remarks else []))
+        table[r - 1][c - 1] = cell.get("text") or ""
+    for row in table:
+        writer.writerow([csv_safe(v) for v in row])
 
 
 def send_csv(numbered, filename):
