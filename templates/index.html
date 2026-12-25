@@ -327,19 +327,6 @@ function takePhoto(){
   setBusy(true);
   canvas.toBlob(blob => blob ? openReview(blob) : setBusy(false), 'image/jpeg', 0.92);
 }
-document.getElementById('retryBtn').addEventListener('click', () => {
-  closeReview();
-  preview.style.display = 'none';
-  wanted = true;
-  startCamera();
-});
-document.getElementById('okBtn').addEventListener('click', () => {
-  closeReview();
-  handleFile(shot);
-});
-function setBusy(busy){
-  shootBtn.disabled = photoBtn.disabled = busy;
-}
 const photoBtn = document.getElementById('photoBtn');
 shootBtn.addEventListener('click', () => {
   if(stream) takePhoto();
