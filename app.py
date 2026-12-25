@@ -20,7 +20,7 @@ import base64
 import threading
 import time
 from decimal import Decimal, ROUND_HALF_UP
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 from flask import Flask, request, render_template, send_file, send_from_directory, jsonify
@@ -50,6 +50,7 @@ FIXED_SUFFIX_COLS = ["Other Details", "Raw OCR Text", "Image File"]
 load_dotenv(os.path.join(BASE_DIR, ".env"), encoding="utf-8-sig")
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 LOCK = threading.Lock()
+IST = timezone(timedelta(hours=5, minutes=30))  # server kahin bhi ho, India ka time
 BACKUP_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash"]
 BUSY = (429, 500, 503, 504)
 
@@ -268,7 +269,7 @@ def scan():
             warning = f"Text nahi padh paya ({e}). Sirf photo save hui."
 
     record = {
-        "scan_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "scan_time": datetime.now(IST).strftime("%d-%m-%Y %I:%M:%S %p"),
         "image_file": fname,
         "grid": grid,
     }
