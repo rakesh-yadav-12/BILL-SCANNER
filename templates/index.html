@@ -62,7 +62,7 @@
   td{padding:7px 10px; white-space:pre-wrap; vertical-align:top;}
   .empty-state{text-align:center; padding:32px 16px; color:var(--muted); font-size:14px;}
   /* --- Hamesha chalu scanner screen --- */
-  #screen{position:relative; width:100%; max-width:640px; aspect-ratio:4/3; background:#0b1220;
+  #screen{position:relative; width:min(100%, 480px, 54vh); aspect-ratio:3/4; background:#0b1220;
     border-radius:14px; overflow:hidden; --glow:#38bdf8;}
   #video{width:100%; height:100%; object-fit:contain;}
   .frame{position:absolute; inset:7% 7% 16%; pointer-events:none;}
@@ -197,6 +197,7 @@ async function startCamera(){
   }catch(err){
     wanted = false;
     powerBtn.textContent = 'Camera chalu karo';
+    shootBtn.disabled = false;
     show('error', 'Camera nahi khula. Permission "Allow" karke "Camera chalu karo" dabao.');
   }finally{
     starting = false;
@@ -222,25 +223,25 @@ document.addEventListener('visibilitychange', () => {
 
 // --- Auto scan: bill saamne aaye aur ruk jaye to khud photo ---
 const probe = document.createElement('canvas');
-probe.width = 160; probe.height = 120;
 const probeCtx = probe.getContext('2d', {willReadFrequently: true});
 let previous, lastShot, armed, stillCount, holdUntil = 0;
 const WAITING = 'Bill camera ke saamne lao';
 
 function resetAuto(){
-  previous = lastShot = null; armed = false; stillCount = 0;
+  previous = null; armed = !lastShot; stillCount = 0; // saamne rakha bill bhi scan ho
   show('ready', WAITING);
 }
 
 const difference = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
 
-function looksLikeBill(g){
+function looksLikeBill(g, w, h){
+  const mx = Math.round(w * 0.09), my = Math.round(h * 0.09);
   let bright = 0, edges = 0, total = 0;
-  for(let y = 10; y < 110; y++) for(let x = 15; x < 145; x++){
-    const i = y * 160 + x;
+  for(let y = my; y < h - my; y++) for(let x = mx; x < w - mx; x++){
+    const i = y * w + x;
     total++;
     if(g[i] > 110) bright++;
-    if(Math.abs(g[i] - g[i+1]) + Math.abs(g[i] - g[i+160]) > 25) edges++;
+    if(Math.abs(g[i] - g[i+1]) + Math.abs(g[i] - g[i+w]) > 25) edges++;
   }
   return bright / total > 0.35 && edges / total > 0.04; // safed kagaz + likhawat
 }
@@ -248,16 +249,21 @@ function looksLikeBill(g){
 setInterval(() => {
   if(!stream || !video.videoWidth) return;
   shootBtn.disabled = false;
-  probeCtx.drawImage(video, 0, 0, 160, 120);
-  const px = probeCtx.getImageData(0, 0, 160, 120).data;
-  const gray = new Uint8Array(160 * 120);
+  const tall = video.videoHeight > video.videoWidth;
+  const w = tall ? 120 : 160, h = tall ? 160 : 120;
+  if(probe.width !== w || probe.height !== h){ // phone ghumaya
+    probe.width = w; probe.height = h; previous = lastShot = null; armed = true;
+  }
+  probeCtx.drawImage(video, 0, 0, w, h);
+  const px = probeCtx.getImageData(0, 0, w, h).data;
+  const gray = new Uint8Array(w * h);
   for(let i = 0; i < gray.length; i++) gray[i] = (px[i*4] + px[i*4+1] + px[i*4+2]) / 3;
   const motion = previous ? difference(gray, previous) : 0;
   previous = gray;
   if(motion > 8) armed = true;
   stillCount = motion < 4 ? stillCount + 1 : 0;
-  const fresh = armed && looksLikeBill(gray) && (!lastShot || difference(gray, lastShot) > 10);
-  if(fresh && stillCount >= 6){
+  const fresh = armed && looksLikeBill(gray, w, h) && (!lastShot || difference(gray, lastShot) > 10);
+  if(fresh && stillCount >= 3){
     armed = false;
     lastShot = gray;
     takePhoto();
@@ -268,7 +274,7 @@ setInterval(() => {
   }
 }, 200);
 
-function takePhoto(){
+function takePhoto(manual){
   if(!stream){ cameraInput.click(); return; }
   if(!video.videoWidth) return;
   const canvas = document.createElement('canvas');
@@ -276,11 +282,11 @@ function takePhoto(){
   canvas.height = video.videoHeight;
   canvas.getContext('2d').drawImage(video, 0, 0);
   play('flash');
-  canvas.toBlob(blob => { if(blob) scanAndContinue(blob); }, 'image/jpeg', 0.92);
+  canvas.toBlob(blob => { if(blob) scanAndContinue(blob, manual); }, 'image/jpeg', 0.92);
 }
-shootBtn.addEventListener('click', takePhoto);
+shootBtn.addEventListener('click', () => takePhoto(true));
 
-async function scanAndContinue(blob){
+async function scanAndContinue(blob, manual){
   pending++;
   show('reading', 'Bill padh raha hoon...');
   let state = 'error', message = '❌ Server se jawab nahi mila';
@@ -299,7 +305,9 @@ async function scanAndContinue(blob){
   show(state, message);
   if(state === 'done') play('badge');
   statusEl.textContent = message;
-  refresh();
+  lastSignature = '';
+  await refresh();
+  if(manual && state === 'done') document.getElementById('bills').scrollIntoView({behavior: 'smooth'});
 }
 
 startCamera();
