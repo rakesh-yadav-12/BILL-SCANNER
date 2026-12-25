@@ -327,16 +327,6 @@ function takePhoto(){
   setBusy(true);
   canvas.toBlob(blob => blob ? openReview(blob) : setBusy(false), 'image/jpeg', 0.92);
 }
-const photoBtn = document.getElementById('photoBtn');
-shootBtn.addEventListener('click', () => {
-  if(stream) takePhoto();
-  else { manual = false; wanted = true; startCamera(); }
-});
-photoBtn.addEventListener('click', () => {
-  if(stream) takePhoto();
-  else if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia){ manual = true; wanted = true; startCamera(); }
-  else cameraInput.click(); // no live camera: phone camera app
-});
 
 // our own Retry / OK screen
 let shot = null, manual = false;
