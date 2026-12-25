@@ -94,6 +94,9 @@
   @keyframes pop{0%{opacity:0; transform:scale(.2);} 25%{opacity:1; transform:scale(1.15);} 40%,75%{opacity:1; transform:scale(1);} 100%{opacity:0;}}
   .bill{animation:rise .5s ease-out;}
   @keyframes rise{from{opacity:0; transform:translateY(16px);}}
+  #preview{position:absolute; inset:0; width:100%; height:100%; max-height:none; object-fit:contain; background:#0b1220;}
+  .flash,.frame,.badge,.hint{z-index:2;}
+  #status{display:none;}
   [hidden]{display:none !important;}
 </style>
 </head>
@@ -109,19 +112,20 @@
   <div class="card upload-box">
     <div id="screen" data-state="off">
       <video id="video" autoplay playsinline muted></video>
+      <img id="preview" alt="">
       <div class="frame"><i></i><i></i><i></i><i></i><span class="laser"></span></div>
       <div class="flash" id="flash"></div>
       <div class="badge" id="badge">✓</div>
       <p class="hint" id="scanHint" aria-live="polite">Camera chalu ho raha hai...</p>
     </div>
-    <div class="actions">
+    <div class="actions" style="flex-wrap:wrap; justify-content:center;">
+      <button type="button" class="btn green" id="photoBtn">📷 Photo le ke scan</button>
       <button type="button" class="btn blue" id="shootBtn" disabled>📸 Abhi scan karo</button>
       <button type="button" class="btn" id="powerBtn">Camera band karo</button>
     </div>
     <label class="gallery-link" for="galleryInput">Gallery se photo chuno</label>
     <input type="file" id="cameraInput" accept="image/*" capture="environment">
     <input type="file" id="galleryInput" accept="image/*">
-    <img id="preview">
     <div id="status"></div>
   </div>
 
@@ -268,7 +272,7 @@ setInterval(() => {
     lastShot = gray;
     takePhoto();
   }else if(Date.now() > holdUntil){
-    if(pending) show('reading', 'Bill padh raha hoon...');
+    if(pending) show('reading', statusEl.textContent);
     else if(fresh) show('hold', 'Seedha pakde raho...');
     else show('ready', WAITING);
   }
@@ -285,10 +289,19 @@ function takePhoto(manual){
   canvas.toBlob(blob => { if(blob) scanAndContinue(blob, manual); }, 'image/jpeg', 0.92);
 }
 shootBtn.addEventListener('click', () => takePhoto(true));
+document.getElementById('photoBtn').addEventListener('click', () => cameraInput.click());
+
+// har status message scanner screen par dikhao
+new MutationObserver(() => {
+  scanHint.textContent = statusEl.textContent;
+  holdUntil = Date.now() + 3000;
+}).observe(statusEl, {childList: true, characterData: true, subtree: true});
 
 async function scanAndContinue(blob, manual){
   pending++;
+  preview.style.display = 'none';
   show('reading', 'Bill padh raha hoon...');
+  statusEl.textContent = 'Bill padh raha hoon...';
   let state = 'error', message = '❌ Server se jawab nahi mila';
   try{
     const file = new File([blob], 'bill.jpg', {type: 'image/jpeg'});
@@ -307,7 +320,6 @@ async function scanAndContinue(blob, manual){
   statusEl.textContent = message;
   lastSignature = '';
   await refresh();
-  if(manual && state === 'done') document.getElementById('bills').scrollIntoView({behavior: 'smooth'});
 }
 
 startCamera();
@@ -316,10 +328,14 @@ function handleFile(file){
   if(!file) return;
   preview.src = URL.createObjectURL(file);
   preview.style.display = 'block';
+  play('flash');
   uploadFile(file);
 }
 
 async function uploadFile(file){
+  pending++;
+  let state = 'error';
+  show('reading');
   statusEl.innerHTML = '<span class="spinner"></span> Bill padh raha hoon, thoda wait karo...';
   const started = Date.now();
   const timer = setInterval(() => {
@@ -335,15 +351,19 @@ async function uploadFile(file){
       statusEl.textContent = '❌ ' + data.error;
       return;
     }
+    state = data.record && !data.record.grid ? 'error' : 'done';
     statusEl.textContent = data.warning ? '⚠️ ' + data.warning : '✅ Bill scan ho gayi! Neeche dekh lo.';
     clearInterval(timer);
     lastSignature = "";
     await refresh(); // table turant dikhao
-    document.getElementById('bills').scrollIntoView({behavior: 'smooth'});
   }catch(err){
     statusEl.textContent = '❌ Kuch gadbad ho gayi: ' + err;
   }finally{
     clearInterval(timer);
+    pending--;
+    show(state, statusEl.textContent);
+    if(state === 'done') play('badge');
+    setTimeout(() => { if(!pending) preview.style.display = 'none'; }, 3000); // wapas live camera
   }
 }
 
