@@ -207,6 +207,10 @@ def rebuild_excel(store):
         ws = wb.active if n == 1 else wb.create_sheet()
         ws.title = f"Bill {n}"
         write_sheet(ws, record)
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.page_setup.orientation = "portrait"
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.print_options.horizontalCentered = True
     wb.save(EXCEL_PATH)
 
 
