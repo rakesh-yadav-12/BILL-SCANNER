@@ -207,6 +207,9 @@ let stream = null, starting = false, wanted = false, pending = 0;
   input.value = '';
 }));
 
+let previewTimer;
+window.addEventListener('error', e => { scanHint.textContent = '❌ Page error: ' + e.message; });
+
 function show(state, text){
   screenEl.dataset.state = state;
   if(text) scanHint.textContent = text;
@@ -234,7 +237,10 @@ async function startCamera(){
     });
     if(!wanted || document.hidden){ s.getTracks().forEach(t => t.stop()); return; }
     stream = s;
+    clearTimeout(previewTimer);
+    preview.style.display = 'none'; // an old photo must not cover the live camera
     video.srcObject = s;
+    video.play().catch(() => {});
     shootBtn.textContent = '📸 Capture';
     resetAuto();
   }catch(err){
@@ -321,20 +327,40 @@ function takePhoto(){
   setBusy(true);
   canvas.toBlob(blob => blob ? openReview(blob) : setBusy(false), 'image/jpeg', 0.92);
 }
+function closeReview(){
+  review.hidden = true;
+  screenEl.classList.remove('reviewing');
+  setBusy(false);
+}
+document.getElementById('retryBtn').addEventListener('click', () => {
+  closeReview();
+  preview.style.display = 'none';
+  wanted = true;
+  startCamera();
+});
+document.getElementById('okBtn').addEventListener('click', () => {
+  closeReview();
+  handleFile(shot);
+});
+function setBusy(busy){
+  shootBtn.disabled = photoBtn.disabled = busy;
+}
 const photoBtn = document.getElementById('photoBtn');
 shootBtn.addEventListener('click', () => {
   if(stream) takePhoto();
-  else { wanted = true; startCamera(); }
+  else { manual = false; wanted = true; startCamera(); }
 });
 photoBtn.addEventListener('click', () => {
-  if(stream) stopCamera();
-  cameraInput.click();
+  if(stream) takePhoto();
+  else if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia){ manual = true; wanted = true; startCamera(); }
+  else cameraInput.click(); // no live camera: phone camera app
 });
 
 // our own Retry / OK screen
 let shot = null, manual = false;
 const review = document.getElementById('review');
 function openReview(blob){
+  clearTimeout(previewTimer);
   shot = blob;
   URL.revokeObjectURL(preview.src);
   preview.src = URL.createObjectURL(blob);
@@ -408,7 +434,7 @@ async function uploadFile(file){
   try{
     const fd = new FormData();
     fd.append('image', await shrink(file), 'bill.jpg');
-    const res = await fetch('/scan', {method:'POST', body: fd});
+    const res = await fetch('/scan', {method:'POST', body: fd, signal: AbortSignal.timeout?.(100000)}); // never wait forever
     const data = await res.json();
     if(data.error){
       statusEl.textContent = '❌ ' + data.error;
@@ -427,7 +453,7 @@ async function uploadFile(file){
     setBusy(false);
     show(state, statusEl.textContent);
     if(state === 'done') play('badge');
-    setTimeout(() => { if(!pending) preview.style.display = 'none'; }, 3000); // wapas live camera
+    previewTimer = setTimeout(() => { if(!pending) preview.style.display = 'none'; }, 3000); // wapas live camera
   }
 }
 
