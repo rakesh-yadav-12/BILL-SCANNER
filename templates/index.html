@@ -131,6 +131,14 @@
     #powerBtn{grid-column:1 / -1;}
     .btn{padding:9px 6px;} td{padding:6px;}
   }
+  .review{position:absolute; left:0; right:0; bottom:0; z-index:3; display:flex; gap:12px; padding:14px;
+    background:linear-gradient(transparent,#000d 35%); animation:slideUp .45s cubic-bezier(.2,1.4,.4,1);}
+  .review .btn{flex:1; font-size:17px; animation:popup .5s cubic-bezier(.2,1.6,.4,1) both;}
+  #okBtn{animation-delay:.1s;}
+  #screen.reviewing #preview{animation:zoomIn .4s ease-out;}
+  #screen.reviewing .laser, #screen.reviewing .hint{display:none;}
+  @keyframes slideUp{from{opacity:0; transform:translateY(100%);}}
+  @keyframes zoomIn{from{opacity:0; transform:scale(1.12);}}
 </style>
 </head>
 <body>
@@ -147,6 +155,10 @@
       <video id="video" autoplay playsinline muted></video>
       <img id="preview" alt="">
       <div class="frame"><i></i><i></i><i></i><i></i><span class="laser"></span></div>
+      <div class="review" id="review" hidden>
+        <button type="button" class="btn" id="retryBtn">↻ Retry</button>
+        <button type="button" class="btn green" id="okBtn">✓ OK</button>
+      </div>
       <div class="flash" id="flash"></div>
       <div class="badge" id="badge">✓</div>
       <p class="hint" id="scanHint" aria-live="polite">Tap Scan or Photo to start</p>
@@ -287,12 +299,13 @@ setInterval(() => {
   if(motion > 8) armed = true;
   stillCount = motion < 4 ? stillCount + 1 : 0;
   const fresh = armed && looksLikeBill(gray, w, h) && (!lastShot || difference(gray, lastShot) > 10);
-  if(fresh && stillCount >= 3){
+  if(!manual && fresh && stillCount >= 3){
     armed = false;
     lastShot = gray;
     takePhoto();
   }else if(Date.now() > holdUntil){
     if(pending) show('reading', statusEl.textContent);
+    else if(manual) show('ready', 'Tap Capture to take the photo');
     else if(fresh) show('hold', 'Hold steady...');
     else show('ready', WAITING);
   }
@@ -304,12 +317,9 @@ function takePhoto(){
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
   canvas.getContext('2d').drawImage(video, 0, 0);
-  stopCamera(); // ek scan ke baad band
+  stopCamera(); // one shot, then off
   setBusy(true);
-  canvas.toBlob(blob => blob ? handleFile(blob) : setBusy(false), 'image/jpeg', 0.92);
-}
-function setBusy(busy){
-  shootBtn.disabled = photoBtn.disabled = busy;
+  canvas.toBlob(blob => blob ? openReview(blob) : setBusy(false), 'image/jpeg', 0.92);
 }
 const photoBtn = document.getElementById('photoBtn');
 shootBtn.addEventListener('click', () => {
@@ -319,6 +329,46 @@ shootBtn.addEventListener('click', () => {
 photoBtn.addEventListener('click', () => {
   if(stream) stopCamera();
   cameraInput.click();
+});
+
+// our own Retry / OK screen
+let shot = null, manual = false;
+const review = document.getElementById('review');
+function openReview(blob){
+  shot = blob;
+  URL.revokeObjectURL(preview.src);
+  preview.src = URL.createObjectURL(blob);
+  preview.style.display = 'block';
+  screenEl.classList.add('reviewing');
+  review.hidden = false;
+}
+function closeReview(){
+  review.hidden = true;
+  screenEl.classList.remove('reviewing');
+  setBusy(false);
+}
+document.getElementById('retryBtn').addEventListener('click', () => {
+  closeReview();
+  preview.style.display = 'none';
+  wanted = true;
+  startCamera();
+});
+document.getElementById('okBtn').addEventListener('click', () => {
+  closeReview();
+  handleFile(shot);
+});
+function setBusy(busy){
+  shootBtn.disabled = photoBtn.disabled = busy;
+}
+const photoBtn = document.getElementById('photoBtn');
+shootBtn.addEventListener('click', () => {
+  if(stream) takePhoto();
+  else { manual = false; wanted = true; startCamera(); }
+});
+photoBtn.addEventListener('click', () => {
+  if(stream) takePhoto();
+  else if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia){ manual = true; wanted = true; startCamera(); }
+  else cameraInput.click(); // no live camera: phone camera app
 });
 
 // pop-up jab bhi status badle (sirf seconds badalne par nahi)
